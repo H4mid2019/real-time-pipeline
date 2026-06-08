@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>real-time-pipeline</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root { --bg:#0d1117; --panel:#161b22; --line:#30363d; --txt:#e6edf3; --muted:#8b949e;
+            --ok:#3fb950; --warn:#d29922; --err:#f85149; --accent:#58a6ff; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+           background:var(--bg); color:var(--txt); }
+    header { padding:18px 24px; border-bottom:1px solid var(--line); display:flex;
+             align-items:center; gap:12px; }
+    header h1 { font-size:16px; margin:0; font-weight:600; }
+    .dot { width:9px; height:9px; border-radius:50%; background:var(--err); }
+    .dot.live { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+    .muted { color:var(--muted); }
+    main { padding:24px; max-width:1100px; margin:0 auto; }
+    .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:22px; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; }
+    .card .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+    .card .value { font-size:28px; font-weight:600; margin-top:6px; }
+    .card .value.err { color:var(--err); }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+             padding:16px 18px; margin-bottom:22px; }
+    .panel h2 { font-size:13px; margin:0 0 12px; color:var(--muted); text-transform:uppercase;
+                letter-spacing:.04em; font-weight:600; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { text-align:right; padding:8px 10px; border-bottom:1px solid var(--line); }
+    th:first-child, td:first-child { text-align:left; }
+    th { color:var(--muted); font-weight:500; font-size:12px; }
+    .bar { height:6px; border-radius:3px; background:var(--line); overflow:hidden; min-width:60px; }
+    .bar > span { display:block; height:100%; background:var(--err); }
+    code { color:var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <span id="dot" class="dot"></span>
+    <h1>real-time-pipeline</h1>
+    <span class="muted">Kafka to Celery to Postgres - error rate and latency per service</span>
+  </header>
+
+  <main>
+    <div class="cards">
+      <div class="card"><div class="label">Events / sec</div><div class="value" id="eps">-</div></div>
+      <div class="card"><div class="label">Error rate</div><div class="value err" id="errrate">-</div></div>
+      <div class="card"><div class="label">Avg latency</div><div class="value" id="lat">-</div></div>
+      <div class="card"><div class="label">Window total</div><div class="value" id="total">-</div></div>
+    </div>
+
+    <div class="panel">
+      <h2>Error rate (live, last 60s window)</h2>
+      <canvas id="chart" height="90"></canvas>
+    </div>
+
+    <div class="panel">
+      <h2>Per-service (last <span id="win">60</span>s)</h2>
+      <table>
+        <thead>
+          <tr><th>Service</th><th>Events</th><th>Errors</th><th>Warns</th>
+              <th>Avg ms</th><th>Error rate</th><th></th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="muted">Snapshot: <code>/api/live</code>. History: <code>/api/history</code>. Stream: <code>/stream</code>.</p>
+  </main>
+
+  <script>
+    const fmtPct = x => (x * 100).toFixed(2) + '%';
+    const ctx = document.getElementById('chart');
+    const MAX = 60;
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: { labels: [], datasets: [{
+        label: 'error rate', data: [], borderColor: '#f85149',
+        backgroundColor: 'rgba(248,81,73,.12)', fill: true, tension: .3,
+        pointRadius: 0, borderWidth: 2 }] },
+      options: {
+        animation: false, responsive: true,
+        scales: {
+          y: { beginAtZero: true, ticks: { color:'#8b949e', callback:v=>(v*100).toFixed(0)+'%' },
+               grid: { color:'#21262d' } },
+          x: { display:false }
+        },
+        plugins: { legend: { display:false } }
+      }
+    });
+
+    function render(d) {
+      document.getElementById('dot').classList.add('live');
+      document.getElementById('eps').textContent = d.events_per_sec ?? '-';
+      document.getElementById('errrate').textContent = fmtPct(d.error_rate || 0);
+      document.getElementById('lat').textContent = (d.avg_latency_ms ?? 0) + ' ms';
+      document.getElementById('total').textContent = (d.total ?? 0).toLocaleString();
+      document.getElementById('win').textContent = d.window_seconds ?? 60;
+
+      const t = new Date().toLocaleTimeString();
+      chart.data.labels.push(t);
+      chart.data.datasets[0].data.push(d.error_rate || 0);
+      if (chart.data.labels.length > MAX) { chart.data.labels.shift(); chart.data.datasets[0].data.shift(); }
+      chart.update();
+
+      const rows = (d.services || []).map(s => {
+        const w = Math.min(100, (s.error_rate * 100 * 4)).toFixed(0);
+        return `<tr>
+          <td>${s.service}</td>
+          <td>${s.total.toLocaleString()}</td>
+          <td>${s.errors}</td>
+          <td>${s.warns}</td>
+          <td>${s.avg_latency_ms}</td>
+          <td>${fmtPct(s.error_rate)}</td>
+          <td><div class="bar"><span style="width:${w}%"></span></div></td>
+        </tr>`;
+      }).join('');
+      document.getElementById('rows').innerHTML = rows || '<tr><td colspan="7" class="muted">waiting for events</td></tr>';
+    }
+
+    const es = new EventSource('/stream');
+    es.onmessage = e => { try { render(JSON.parse(e.data)); } catch (_) {} };
+    es.onerror = () => document.getElementById('dot').classList.remove('live');
+  </script>
+</body>
+</html>
