@@ -12,11 +12,11 @@ Run the whole thing with one command:
 docker compose up --build
 ```
 
-Then open http://localhost:8000.
+Then open <http://localhost:8000>.
 
 ## How it works
 
-```
+```text
 producer -> kafka -> consumer -> celery worker -+-> postgres (per-minute rollups)
                                                  +-> redis (live counters) -> dashboard
 ```
@@ -52,7 +52,7 @@ docker compose up -d --scale worker=4
 
 ## Layout
 
-```
+```text
 pipeline/    shared code: config, event schema, db models, redis counters
 producer/    log generator -> Kafka
 consumer/    Kafka consumer -> Celery dispatch
@@ -76,13 +76,13 @@ Services read from environment variables (see `.env.example`).
 
 ## Running locally without Docker
 
-You need Kafka, Redis, and Postgres on localhost (the compose file exposes them
-on ports 29092, 6379, and 5432). Then:
+You need your own Kafka, Redis, and Postgres reachable on localhost, then point
+the services at them with the environment variables in `.env.example`.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
+pip install -e ".[dev]"
 
 python -m producer.main
 python -m consumer.main

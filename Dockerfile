@@ -1,5 +1,5 @@
 # Single image shared by every Python service (producer, consumer, worker,
-# dashboard). The compose file selects the role via the `command`.
+# dashboard). The compose file selects the role via the command.
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -8,16 +8,14 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Install deps first for better layer caching.
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Application code.
+COPY pyproject.toml .
 COPY pipeline ./pipeline
 COPY producer ./producer
 COPY consumer ./consumer
 COPY worker ./worker
 COPY dashboard ./dashboard
 
-# Default command runs the dashboard; overridden per-service in compose.
+RUN pip install --no-cache-dir .
+
+# Default command runs the dashboard; overridden per service in compose.
 CMD ["uvicorn", "dashboard.app:app", "--host", "0.0.0.0", "--port", "8000"]

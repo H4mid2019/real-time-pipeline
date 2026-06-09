@@ -1,4 +1,7 @@
-.PHONY: up down logs build ps test lint fmt clean
+.PHONY: install up down logs build ps test lint fmt clean
+
+install:       ## Install the project with dev dependencies (editable)
+	pip install -e ".[dev]"
 
 up:            ## Build images and start the whole stack
 	docker compose up --build -d

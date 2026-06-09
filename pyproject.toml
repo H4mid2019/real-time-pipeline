@@ -1,8 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "real-time-pipeline"
 version = "0.1.0"
-description = "Event-driven log/metrics pipeline: Kafka -> Celery -> PostgreSQL with a live FastAPI dashboard"
+description = "Event-driven log pipeline using Kafka, Celery, Redis, PostgreSQL, and FastAPI"
 requires-python = ">=3.11"
+dependencies = [
+    "confluent-kafka==2.6.0",
+    "celery==5.4.0",
+    "redis==5.2.1",
+    "SQLAlchemy==2.0.36",
+    "psycopg2-binary==2.9.10",
+    "pydantic==2.10.4",
+    "fastapi==0.115.6",
+    "uvicorn[standard]==0.34.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==8.3.4",
+    "ruff==0.8.4",
+]
+
+[tool.setuptools]
+packages = ["pipeline", "producer", "consumer", "worker", "dashboard"]
+
+[tool.setuptools.package-data]
+dashboard = ["templates/*.html"]
 
 [tool.ruff]
 line-length = 100
